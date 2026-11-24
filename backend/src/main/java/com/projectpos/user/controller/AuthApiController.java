@@ -4,77 +4,161 @@ import com.projectpos.user.dto.LoginRequest;
 import com.projectpos.user.dto.UserResponse;
 import com.projectpos.user.entity.AppUser;
 import com.projectpos.user.service.UserService;
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
-@Tag(
-        name = "Authentication",
-        description = "Current authenticated user management"
-)
+import java.util.List;
+
 @RestController
 @RequestMapping("/api/v1/auth")
 public class AuthApiController {
 
     private final UserService userService;
+    private final SecurityContextRepository securityContextRepository;
 
-    public AuthApiController(UserService userService) {
+    public AuthApiController(
+            UserService userService,
+            SecurityContextRepository securityContextRepository
+    ) {
         this.userService = userService;
+        this.securityContextRepository = securityContextRepository;
     }
 
-    @Operation(
-            summary = "Authenticate user",
-            description = "Authenticates an active user with a PIN code and stores the user in the HTTP session."
-    )
+    @GetMapping("/csrf")
+    public CsrfToken getCsrfToken(CsrfToken csrfToken) {
+        csrfToken.getToken();
+        return csrfToken;
+    }
+
     @PostMapping("/login")
     public UserResponse login(
             @Valid @RequestBody LoginRequest request,
-            HttpSession session
+            HttpServletRequest httpRequest,
+            HttpServletResponse httpResponse
     ) {
+        AppUser user;
+
         try {
-            AppUser user = userService.authenticate(request.pinCode());
-
-            session.setAttribute("currentUser", user);
-
-            return userService.toResponse(user);
+            user = userService.authenticate(
+                    request.userId(),
+                    request.pinCode()
+            );
         } catch (IllegalArgumentException exception) {
             throw new ResponseStatusException(
                     HttpStatus.UNAUTHORIZED,
-                    exception.getMessage()
+                    "Identifiants invalides"
             );
         }
+
+        Authentication authentication =
+                new UsernamePasswordAuthenticationToken(
+                        user.getId().toString(),
+                        null,
+                        List.of(
+                                new SimpleGrantedAuthority(
+                                        "ROLE_" + user.getRole().name()
+                                )
+                        )
+                );
+
+        SecurityContext context =
+                SecurityContextHolder.createEmptyContext();
+
+        context.setAuthentication(authentication);
+
+        // Renouveler l'identifiant de session
+        HttpSession session =
+                httpRequest.getSession(true);
+
+        if (!session.isNew()) {
+            httpRequest.changeSessionId();
+        }
+
+        SecurityContextHolder.setContext(context);
+
+        securityContextRepository.saveContext(
+                context,
+                httpRequest,
+                httpResponse
+        );
+
+        // Compatibilité temporaire avec les
+        // services métier existants.
+        session.setAttribute("currentUser", user);
+
+        return userService.toResponse(user);
     }
 
-    @Operation(
-            summary = "Retrieve current user",
-            description = "Returns the user currently stored in the HTTP session."
-    )
     @GetMapping("/me")
-    public UserResponse getCurrentUser(HttpSession session) {
-        AppUser currentUser =
-                (AppUser) session.getAttribute("currentUser");
-
-        if (currentUser == null) {
+    public UserResponse getCurrentUser(
+            Authentication authentication
+    ) {
+        if (authentication == null
+                || !authentication.isAuthenticated()) {
             throw new ResponseStatusException(
                     HttpStatus.UNAUTHORIZED,
                     "Aucun utilisateur connecté"
             );
         }
 
-        return userService.toResponse(currentUser);
+        Integer userId;
+
+        try {
+            userId = Integer.valueOf(
+                    authentication.getName()
+            );
+        } catch (NumberFormatException exception) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED,
+                    "Session invalide"
+            );
+        }
+
+        AppUser user = userService.findAll()
+                .stream()
+                .filter(candidate ->
+                        candidate.getId().equals(userId)
+                )
+                .filter(candidate ->
+                        Boolean.TRUE.equals(
+                                candidate.getActive()
+                        )
+                )
+                .findFirst()
+                .orElseThrow(() ->
+                        new ResponseStatusException(
+                                HttpStatus.UNAUTHORIZED,
+                                "Utilisateur inactif ou introuvable"
+                        )
+                );
+
+        return userService.toResponse(user);
     }
 
-    @Operation(
-            summary = "Logout current user",
-            description = "Invalidates the current HTTP session."
-    )
     @PostMapping("/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void logout(HttpSession session) {
-        session.invalidate();
+    public void logout(
+            HttpServletRequest request
+    ) {
+        HttpSession session =
+                request.getSession(false);
+
+        if (session != null) {
+            session.invalidate();
+        }
+
+        SecurityContextHolder.clearContext();
     }
 }

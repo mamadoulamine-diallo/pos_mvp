@@ -23,12 +23,10 @@ public class AppUser {
     private UserRole role;
 
     @Column(
-            name = "pin_code",
-            nullable = false,
-            length = 10,
-            unique = true
+            name = "pin_hash",
+            length = 255
     )
-    private String pinCode;
+    private String pinHash;
 
     @Column(unique = true)
     private String email;
