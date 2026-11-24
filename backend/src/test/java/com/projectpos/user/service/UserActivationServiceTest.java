@@ -75,4 +75,68 @@ class UserActivationServiceTest {
         verify(userRepository).save(user);
         verify(tokenRepository).save(token);
     }
+
+
+    @Test
+    void shouldRejectExpiredToken() {
+
+        token.setExpiresAt(
+                Instant.now().minus(1, ChronoUnit.HOURS)
+        );
+
+        when(tokenRepository.findByTokenHash(anyString()))
+                .thenReturn(Optional.of(token));
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> activationService.activateUser(
+                        "expired-token", "4829"
+                )
+        );
+
+        assertFalse(user.getActive());
+        verifyNoInteractions(passwordEncoder);
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldRejectAlreadyUsedToken() {
+
+        token.setUsedAt(Instant.now());
+
+        when(tokenRepository.findByTokenHash(anyString()))
+                .thenReturn(Optional.of(token));
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> activationService.activateUser(
+                        "already-used-token", "4829"
+                )
+        );
+
+        assertFalse(user.getActive());
+        verifyNoInteractions(passwordEncoder);
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldRejectInvalidPin() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> activationService.activateUser(
+                        "valid-token", "12345"
+                )
+        );
+
+        assertFalse(user.getActive());
+
+        verifyNoInteractions(
+                tokenRepository,
+                passwordEncoder
+        );
+
+        verify(userRepository, never()).save(any());
+    }
+
 }
