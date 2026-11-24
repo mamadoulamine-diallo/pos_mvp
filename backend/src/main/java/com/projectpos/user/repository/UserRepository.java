@@ -1,6 +1,7 @@
 package com.projectpos.user.repository;
 
 import com.projectpos.user.entity.AppUser;
+import com.projectpos.user.entity.UserRole;
 import org.springframework.data.jpa.repository.JpaRepository;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.Lock;
@@ -19,6 +20,8 @@ public interface UserRepository
     boolean existsByPinCode(String pinCode);
 
     boolean existsByPinCodeAndIdNot(String pinCode, Integer id);
+
+    boolean existsByRole(UserRole role);
 
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
