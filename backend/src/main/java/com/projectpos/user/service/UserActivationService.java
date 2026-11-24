@@ -43,7 +43,7 @@ public class UserActivationService {
     @Transactional
     public String createActivationToken(Integer userId) {
 
-        AppUser user = userRepository.findById(userId)
+        AppUser user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() ->
                         new IllegalArgumentException(
                                 "Utilisateur introuvable"
