@@ -13,14 +13,6 @@ import java.util.Optional;
 public interface UserRepository
         extends JpaRepository<AppUser, Integer> {
 
-    Optional<AppUser> findByPinCodeAndActiveTrue(
-            String pinCode
-    );
-
-    boolean existsByPinCode(String pinCode);
-
-    boolean existsByPinCodeAndIdNot(String pinCode, Integer id);
-
     boolean existsByRole(UserRole role);
 
 
