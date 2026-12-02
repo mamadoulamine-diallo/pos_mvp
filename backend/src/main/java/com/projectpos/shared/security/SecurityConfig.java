@@ -1,6 +1,7 @@
 
 package com.projectpos.shared.security;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
@@ -15,6 +16,9 @@ import org.springframework.security.web.context.SecurityContextRepository;
 
 @Configuration
 @EnableWebSecurity
+@ConditionalOnWebApplication(
+        type = ConditionalOnWebApplication.Type.SERVLET
+)
 public class SecurityConfig {
 
     @Bean

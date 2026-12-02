@@ -18,11 +18,15 @@ import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 
 import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/auth")
+@ConditionalOnWebApplication(
+        type = ConditionalOnWebApplication.Type.SERVLET
+)
 public class AuthApiController {
 
     private final UserService userService;

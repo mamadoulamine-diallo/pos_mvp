@@ -8,6 +8,8 @@ import com.projectpos.user.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+
 @Service
 public class InitialManagerSetupService {
 
@@ -46,4 +48,39 @@ public class InitialManagerSetupService {
                 manager.getId()
         );
     }
+
+
+    @Transactional
+    public String recoverInitialManagerInvitation() {
+
+        List<AppUser> managers =
+                userRepository.findAllByRole(UserRole.GERANT);
+
+        if (managers.size() != 1) {
+            throw new IllegalStateException(
+                    "La récupération nécessite un seul gérant"
+            );
+        }
+
+        AppUser manager = userRepository
+                .findByIdForUpdate(managers.get(0).getId())
+                .orElseThrow(() -> new IllegalStateException(
+                        "Le gérant est introuvable"
+                ));
+
+        if (manager.getRole() != UserRole.GERANT
+                || manager.getActive()
+                || manager.getPinHash() != null) {
+
+            throw new IllegalStateException(
+                    "Ce compte ne permet pas la récupération "
+                            + "d'une invitation initiale"
+            );
+        }
+
+        return activationService.createActivationToken(
+                manager.getId()
+        );
+    }
+
 }

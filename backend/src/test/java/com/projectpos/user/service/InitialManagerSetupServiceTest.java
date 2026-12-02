@@ -15,6 +15,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
+import java.util.List;
+import java.util.Optional;
+
 @ExtendWith(MockitoExtension.class)
 class InitialManagerSetupServiceTest {
 
@@ -76,4 +79,166 @@ class InitialManagerSetupServiceTest {
         verify(userRepository, never()).saveAndFlush(any());
         verifyNoInteractions(activationService);
     }
+
+
+    @Test
+    void shouldRecoverInvitationForInactiveManagerWithoutPin() {
+
+        AppUser manager = new AppUser();
+        manager.setId(1);
+        manager.setRole(UserRole.GERANT);
+        manager.setActive(false);
+        manager.setPinHash(null);
+
+        when(userRepository.findAllByRole(UserRole.GERANT))
+                .thenReturn(List.of(manager));
+
+        when(userRepository.findByIdForUpdate(1))
+                .thenReturn(Optional.of(manager));
+
+        when(activationService.createActivationToken(1))
+                .thenReturn("new-activation-token");
+
+        String token =
+                setupService.recoverInitialManagerInvitation();
+
+        assertEquals("new-activation-token", token);
+
+        verify(activationService).createActivationToken(1);
+    }
+
+
+    @Test
+    void shouldRejectRecoveryWhenNoManagerExists() {
+
+        when(userRepository.findAllByRole(UserRole.GERANT))
+                .thenReturn(List.of());
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> setupService.recoverInitialManagerInvitation()
+        );
+
+        verifyNoInteractions(activationService);
+    }
+
+
+    @Test
+    void shouldRejectRecoveryWhenMultipleManagersExist() {
+
+        AppUser firstManager = new AppUser();
+        AppUser secondManager = new AppUser();
+
+        when(userRepository.findAllByRole(UserRole.GERANT))
+                .thenReturn(List.of(firstManager, secondManager));
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> setupService.recoverInitialManagerInvitation()
+        );
+
+        verifyNoInteractions(activationService);
+    }
+
+
+    @Test
+    void shouldRejectRecoveryForActiveManager() {
+
+        AppUser manager = new AppUser();
+        manager.setId(1);
+        manager.setRole(UserRole.GERANT);
+        manager.setActive(true);
+
+        when(userRepository.findAllByRole(UserRole.GERANT))
+                .thenReturn(List.of(manager));
+
+        when(userRepository.findByIdForUpdate(1))
+                .thenReturn(Optional.of(manager));
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> setupService.recoverInitialManagerInvitation()
+        );
+
+        verifyNoInteractions(activationService);
+    }
+
+
+    @Test
+    void shouldRejectRecoveryForInactiveManagerWithPin() {
+
+        AppUser manager = new AppUser();
+        manager.setId(1);
+        manager.setRole(UserRole.GERANT);
+        manager.setActive(false);
+        manager.setPinHash("existing-pin-hash");
+
+        when(userRepository.findAllByRole(UserRole.GERANT))
+                .thenReturn(List.of(manager));
+
+        when(userRepository.findByIdForUpdate(1))
+                .thenReturn(Optional.of(manager));
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> setupService.recoverInitialManagerInvitation()
+        );
+
+        verifyNoInteractions(activationService);
+    }
+
+
+    @Test
+    void shouldRejectRecoveryWhenManagerIsNotFound() {
+
+        AppUser manager = new AppUser();
+        manager.setId(1);
+
+        when(userRepository.findAllByRole(UserRole.GERANT))
+                .thenReturn(List.of(manager));
+
+        when(userRepository.findByIdForUpdate(1))
+                .thenReturn(Optional.empty());
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> setupService.recoverInitialManagerInvitation()
+        );
+
+        verifyNoInteractions(activationService);
+    }
+
+
+    @Test
+    void shouldRejectRecoveryWhenManagerRoleHasChanged() {
+
+        AppUser initialManager = new AppUser();
+        initialManager.setId(1);
+        initialManager.setRole(UserRole.GERANT);
+
+        AppUser updatedUser = new AppUser();
+        updatedUser.setId(1);
+        updatedUser.setRole(UserRole.VENDEUR);
+        updatedUser.setActive(false);
+
+        when(userRepository.findAllByRole(UserRole.GERANT))
+                .thenReturn(List.of(initialManager));
+
+        when(userRepository.findByIdForUpdate(1))
+                .thenReturn(Optional.of(updatedUser));
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> setupService.recoverInitialManagerInvitation()
+        );
+
+        verifyNoInteractions(activationService);
+    }
+
+
+
+
+
+
+
 }
