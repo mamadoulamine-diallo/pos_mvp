@@ -53,23 +53,24 @@ public class InitialManagerSetupService {
     @Transactional
     public String recoverInitialManagerInvitation() {
 
-        List<AppUser> managers =
-                userRepository.findAllByRole(UserRole.GERANT);
+        List<Integer> managerIds =
+                userRepository.findIdsByRole(UserRole.GERANT);
 
-        if (managers.size() != 1) {
+        if (managerIds.size() != 1) {
+
             throw new IllegalStateException(
                     "La récupération nécessite un seul gérant"
             );
         }
 
         AppUser manager = userRepository
-                .findByIdForUpdate(managers.get(0).getId())
+                .findByIdForUpdate(managerIds.getFirst())
                 .orElseThrow(() -> new IllegalStateException(
                         "Le gérant est introuvable"
                 ));
 
         if (manager.getRole() != UserRole.GERANT
-                || manager.getActive()
+                || Boolean.TRUE.equals(manager.getActive())
                 || manager.getPinHash() != null) {
 
             throw new IllegalStateException(

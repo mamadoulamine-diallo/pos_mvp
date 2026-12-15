@@ -100,8 +100,33 @@ public class UserActivationService {
             );
         }
 
+        if (rawToken == null || rawToken.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Invitation invalide"
+            );
+        }
+
         String tokenHash = hashToken(rawToken);
 
+        // 1. Identifier l'utilisateur sans verrouiller le jeton
+        Integer userId = tokenRepository
+                .findUserIdByTokenHash(tokenHash)
+                .orElseThrow(() ->
+                        new IllegalArgumentException(
+                                "Invitation invalide"
+                        )
+                );
+
+        // 2. Verrouiller l'utilisateur
+        AppUser user = userRepository
+                .findByIdForUpdate(userId)
+                .orElseThrow(() ->
+                        new IllegalArgumentException(
+                                "Utilisateur introuvable"
+                        )
+                );
+
+        // 3. Verrouiller le jeton
         UserActivationToken token = tokenRepository
                 .findByTokenHash(tokenHash)
                 .orElseThrow(() ->
@@ -110,8 +135,16 @@ public class UserActivationService {
                         )
                 );
 
+        // 4. Vérifier la cohérence du jeton
+        if (!userId.equals(token.getUser().getId())) {
+            throw new IllegalArgumentException(
+                    "Invitation invalide"
+            );
+        }
+
         Instant now = Instant.now();
 
+        // 5. Vérifier la validité du jeton
         if (token.getUsedAt() != null ||
                 !token.getExpiresAt().isAfter(now)) {
             throw new IllegalArgumentException(
@@ -119,19 +152,20 @@ public class UserActivationService {
             );
         }
 
-        AppUser user = token.getUser();
-
+        // 6. Vérifier l'état du compte
         if (Boolean.TRUE.equals(user.getActive())) {
             throw new IllegalStateException(
                     "Compte déjà actif"
             );
         }
 
+        // 7. Activer le compte
         user.setPinHash(
                 passwordEncoder.encode(pinCode)
         );
         user.setActive(true);
 
+        // 8. Consommer le jeton
         token.setUsedAt(now);
 
         userRepository.save(user);

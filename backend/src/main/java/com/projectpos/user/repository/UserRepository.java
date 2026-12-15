@@ -24,4 +24,13 @@ public interface UserRepository
             @Param("id") Integer id
     );
 
+    @Query("""
+        SELECT u.id
+        FROM AppUser u
+        WHERE u.role = :role
+        """)
+    List<Integer> findIdsByRole(
+            @Param("role") UserRole role
+    );
+
 }

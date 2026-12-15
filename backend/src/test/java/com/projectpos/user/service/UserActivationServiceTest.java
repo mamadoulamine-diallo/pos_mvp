@@ -1,4 +1,3 @@
-
 package com.projectpos.user.service;
 
 import com.projectpos.user.entity.AppUser;
@@ -12,6 +11,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.InOrder;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -55,18 +55,29 @@ class UserActivationServiceTest {
         );
     }
 
-    @Test
-    void shouldActivateUserWithValidToken() {
+    private void mockExistingInvitation() {
 
-        String rawToken = "valid-test-token";
+        when(tokenRepository.findUserIdByTokenHash(anyString()))
+                .thenReturn(Optional.of(1));
+
+        when(userRepository.findByIdForUpdate(1))
+                .thenReturn(Optional.of(user));
 
         when(tokenRepository.findByTokenHash(anyString()))
                 .thenReturn(Optional.of(token));
+    }
+
+    @Test
+    void shouldActivateUserWithValidToken() {
+
+        mockExistingInvitation();
 
         when(passwordEncoder.encode("4829"))
                 .thenReturn("hashed-pin");
 
-        activationService.activateUser(rawToken, "4829");
+        activationService.activateUser(
+                "valid-test-token", "4829"
+        );
 
         assertTrue(user.getActive());
         assertEquals("hashed-pin", user.getPinHash());
@@ -76,7 +87,6 @@ class UserActivationServiceTest {
         verify(tokenRepository).save(token);
     }
 
-
     @Test
     void shouldRejectExpiredToken() {
 
@@ -84,8 +94,7 @@ class UserActivationServiceTest {
                 Instant.now().minus(1, ChronoUnit.HOURS)
         );
 
-        when(tokenRepository.findByTokenHash(anyString()))
-                .thenReturn(Optional.of(token));
+        mockExistingInvitation();
 
         assertThrows(
                 IllegalArgumentException.class,
@@ -97,6 +106,7 @@ class UserActivationServiceTest {
         assertFalse(user.getActive());
         verifyNoInteractions(passwordEncoder);
         verify(userRepository, never()).save(any());
+        verify(tokenRepository, never()).save(any());
     }
 
     @Test
@@ -104,8 +114,7 @@ class UserActivationServiceTest {
 
         token.setUsedAt(Instant.now());
 
-        when(tokenRepository.findByTokenHash(anyString()))
-                .thenReturn(Optional.of(token));
+        mockExistingInvitation();
 
         assertThrows(
                 IllegalArgumentException.class,
@@ -117,6 +126,7 @@ class UserActivationServiceTest {
         assertFalse(user.getActive());
         verifyNoInteractions(passwordEncoder);
         verify(userRepository, never()).save(any());
+        verify(tokenRepository, never()).save(any());
     }
 
     @Test
@@ -133,10 +143,187 @@ class UserActivationServiceTest {
 
         verifyNoInteractions(
                 tokenRepository,
+                userRepository,
                 passwordEncoder
         );
+    }
+
+    @Test
+    void shouldRejectNullToken() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> activationService.activateUser(
+                        null, "4829"
+                )
+        );
+
+        verifyNoInteractions(
+                tokenRepository,
+                userRepository,
+                passwordEncoder
+        );
+    }
+
+    @Test
+    void shouldRejectBlankToken() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> activationService.activateUser(
+                        "   ", "4829"
+                )
+        );
+
+        verifyNoInteractions(
+                tokenRepository,
+                userRepository,
+                passwordEncoder
+        );
+    }
+
+    @Test
+    void shouldRejectUnknownToken() {
+
+        when(tokenRepository.findUserIdByTokenHash(anyString()))
+                .thenReturn(Optional.empty());
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> activationService.activateUser(
+                        "unknown-token", "4829"
+                )
+        );
+
+        verifyNoInteractions(
+                userRepository,
+                passwordEncoder
+        );
+
+        verify(tokenRepository, never())
+                .findByTokenHash(anyString());
+    }
+
+    @Test
+    void shouldRejectMissingUser() {
+
+        when(tokenRepository.findUserIdByTokenHash(anyString()))
+                .thenReturn(Optional.of(1));
+
+        when(userRepository.findByIdForUpdate(1))
+                .thenReturn(Optional.empty());
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> activationService.activateUser(
+                        "valid-token", "4829"
+                )
+        );
+
+        verifyNoInteractions(passwordEncoder);
+
+        verify(tokenRepository, never())
+                .findByTokenHash(anyString());
 
         verify(userRepository, never()).save(any());
     }
 
+    @Test
+    void shouldRejectTokenMissingAfterUserLock() {
+
+        when(tokenRepository.findUserIdByTokenHash(anyString()))
+                .thenReturn(Optional.of(1));
+
+        when(userRepository.findByIdForUpdate(1))
+                .thenReturn(Optional.of(user));
+
+        when(tokenRepository.findByTokenHash(anyString()))
+                .thenReturn(Optional.empty());
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> activationService.activateUser(
+                        "valid-token", "4829"
+                )
+        );
+
+        assertFalse(user.getActive());
+
+        verifyNoInteractions(passwordEncoder);
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldRejectTokenBelongingToAnotherUser() {
+
+        AppUser anotherUser = new AppUser();
+        anotherUser.setId(2);
+
+        token.setUser(anotherUser);
+
+        mockExistingInvitation();
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> activationService.activateUser(
+                        "invalid-token", "4829"
+                )
+        );
+
+        assertFalse(user.getActive());
+
+        verifyNoInteractions(passwordEncoder);
+        verify(userRepository, never()).save(any());
+        verify(tokenRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldRejectAlreadyActiveUser() {
+
+        user.setActive(true);
+        user.setPinHash("existing-hash");
+
+        mockExistingInvitation();
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> activationService.activateUser(
+                        "valid-token", "4829"
+                )
+        );
+
+        assertEquals("existing-hash", user.getPinHash());
+        assertNull(token.getUsedAt());
+
+        verifyNoInteractions(passwordEncoder);
+        verify(userRepository, never()).save(any());
+        verify(tokenRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldLockUserBeforeToken() {
+
+        mockExistingInvitation();
+
+        when(passwordEncoder.encode("4829"))
+                .thenReturn("hashed-pin");
+
+        activationService.activateUser(
+                "valid-token", "4829"
+        );
+
+        InOrder inOrder = inOrder(
+                tokenRepository,
+                userRepository
+        );
+
+        inOrder.verify(tokenRepository)
+                .findUserIdByTokenHash(anyString());
+
+        inOrder.verify(userRepository)
+                .findByIdForUpdate(1);
+
+        inOrder.verify(tokenRepository)
+                .findByTokenHash(anyString());
+    }
 }
